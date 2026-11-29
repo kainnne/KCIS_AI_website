@@ -18,4 +18,9 @@ export async function verifiedAccount(request,env,now=Date.now()) {
     return {...user,email,token};
   } catch {throw new HttpError(401,'auth');}
 }
-export const isAdministrator=user=>user?.email==='kainnne@kcis.com.tw';
+export function isAdministrator(user,env) {
+  const email=user?.email?.trim().toLowerCase();
+  if(!email)return false;
+  const admins=env.ADMIN_EMAILS ?? 'kainnne@kcis.com.tw';
+  return admins.split(',').some(value=>value.trim().toLowerCase()===email);
+}

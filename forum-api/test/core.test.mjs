@@ -85,6 +85,21 @@ test('admin is only the verified school address; hidden profile, forged and expi
  assert.equal((await f.call('/admin/questions',{admin:f.adminToken})).status,503);f.sql.close();
 });
 
+test('admin access uses the configured list, including an explicit empty list and the default',async()=>{
+ const f=fixture();
+ const adminStatus=async token=>(await f.call('/admin/questions',{token})).status;
+ try{
+  f.env.ADMIN_EMAILS=' other@kcis.com.tw, TEACHER@KCIS.COM.TW ';
+  assert.equal(await adminStatus(f.token),200);
+  assert.equal(await adminStatus(f.other),200);
+  assert.equal(await adminStatus(f.adminToken),401);
+  f.env.ADMIN_EMAILS='';
+  assert.equal(await adminStatus(f.adminToken),401);
+  delete f.env.ADMIN_EMAILS;
+  assert.equal(await adminStatus(f.adminToken),200);
+ }finally{f.sql.close();}
+});
+
 test('moderators hide and restore other authors posts without exposing hidden content or replies',async()=>{
   const f=fixture();await f.create();const id=f.question.id;
   const reply={id:crypto.randomUUID(),question_id:id,body:'A private-on-removal reply',name:'Reply author',department:'Other'};

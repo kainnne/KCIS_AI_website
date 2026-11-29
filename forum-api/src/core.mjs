@@ -190,7 +190,7 @@ export function createHandler() {
         const id=idOf(resolution[1]);
         const post=await stmt('SELECT * FROM public_questions WHERE id=? AND deleted_at IS NULL',id).first();
         if(!post)fail(404,'missing');
-        if(post.owner_hash!==owner&&!isAdministrator(account))fail(403,'owner');
+        if(post.owner_hash!==owner&&!isAdministrator(account,env))fail(403,'owner');
         if(!Number.isInteger(input.version)||typeof input.resolved!=='boolean')fail(400,'invalid');
         const methodText=input.resolved?textOf(input.method,4000,'solution'):post.solution_method;
         const steps=input.resolved?textOf(input.steps,4000,'solution'):post.solution_steps;

@@ -4,10 +4,17 @@ import { clearSchoolSession, refreshSchoolSession, schoolRequest, sessionChanged
 import './SchoolAccount.css';
 import { createPortal } from 'react-dom';
 import { useI18n } from '@/lib/i18n';
+function wikiNbOrigin(){
+ const fallback='https://wikinb.kcis.kainnne.com';
+ try{
+  const url=new URL(process.env.NEXT_PUBLIC_WIKINB_URL||fallback);
+  return url.protocol==='https:'||url.protocol==='http:'?url.origin:fallback;
+ }catch{return fallback;}
+}
 function returnDestination(){
  const raw=new URLSearchParams(location.search).get('returnTo');if(!raw)return '';
  try{const url=new URL(raw,location.origin);if(url.username||url.password)return '';
- if(url.origin===location.origin||url.origin==='https://wikinb.kcis.kainnne.com')return url.href;
+ if(url.origin===location.origin||url.origin===wikiNbOrigin())return url.href;
  if(['localhost','127.0.0.1'].includes(location.hostname)&&url.hostname===location.hostname&&url.protocol==='http:'&&url.port==='4322')return url.href;
  }catch{}return '';
 }

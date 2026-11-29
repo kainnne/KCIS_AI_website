@@ -8,11 +8,12 @@ import { useI18n } from "@/lib/i18n";
 // the visible page text goes along as context so it can answer about what is on screen.
 export type AssistantFeature = "home" | "navigator" | "kuse" | "forum" | "videos";
 
-const API = "https://kainnne-practice-stats.chaos60649.workers.dev";
+const API = process.env.NEXT_PUBLIC_PRACTICE_API_URL || "https://kainnne-practice-stats.chaos60649.workers.dev";
 const HELPER = "/ai-901/helper.js?v=24";
 const STYLES = "/assistant/helper.css?v=1";
 
 type Strings = Record<string, string | string[]>;
+// Edit these two strings in a school copy to list the school's own contact person.
 const CONTACT_ZH = "需要真人協助（回報錯誤、帳號問題）時，請找資訊組 數位教學工程師 朱璽：\n\n- 學生：Google Chat 或寄信到 kainnne@kcis.com.tw\n- 教職員：Google Chat、Email 或分機 #2702\n- 老師和學生也都可以直接到資訊組找他";
 const CONTACT_EN = "For help from a person (a bug or an account problem), contact Kaine Zhu, digital learning engineer in the IT team:\n\n- Students: Google Chat or email kainnne@kcis.com.tw\n- Teachers and staff: Google Chat, email or ext. #2702\n- Anyone can also visit the IT office in person";
 
