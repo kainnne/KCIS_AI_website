@@ -1,3 +1,5 @@
+import "./SharedHeader.css";
+
 // Notice under the shared header: the site has moved to the school's Google Site. Both languages, because the home menu has no language switch.
 // The Google Site build replaces SiteHeader, so this never shows there.
 const GOOGLE_SITE = "https://sites.google.com/kcis.com.tw/xg-ai-tools";
