@@ -486,9 +486,12 @@ summary {
 
 .kc-core-card,
 .kc-result-card.kc-core-card { --kc-tint: var(--tint-kcis); border-color: rgba(144, 0, 128, .3); }
-.kc-low-relevance-card,
-.kc-result-card.kc-low-relevance-card { --kc-tint: rgba(255, 128, 178, .14); }
 
+.kc-reputation { display: grid; gap: .6rem; padding-top: .75rem; border-top: 1px solid rgba(144, 0, 128, .14); }
+.kc-mark-pro { color: #006a70; font-weight: 700; }
+.kc-mark-con { color: #8a2350; font-weight: 700; }
+.kc-source-link { text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.kc-sources summary { cursor: pointer; padding: .35rem 0; }
 .kc-badge {
   display: inline-flex;
   align-items: center;

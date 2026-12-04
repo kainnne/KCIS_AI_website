@@ -25,6 +25,21 @@ export type Tool = {
   name: string;
   categories: string[];
   tasks: string[];
+  taskFit?: Record<string, 1 | 2 | 3>;
+  minAge?: number | null;
+  minAgeNote?: LocalizedText | null;
+  popularity?: {
+    level: 1 | 2 | 3 | 4 | 5 | null;
+    evidence: LocalizedText | null;
+    source: string | null;
+  };
+  reviews?: {
+    sentiment: "positive" | "mixed" | "negative" | null;
+    pros: LocalizedText[];
+    cons: LocalizedText[];
+    sources: { title: string; url: string; date: string | null; kind: string }[];
+  };
+  checkedAt?: string;
   roles: Array<"teacher" | "student" | "admin">;
   levels: Level[];
   languages: string[];
@@ -62,8 +77,6 @@ export type RankedTool = {
   officialUrl: string | null;
   tool: Tool;
   pinnedCore?: boolean;
-  /** Filled to reach 6 picks but weak task fit */
-  lowRelevance?: boolean;
 };
 
 export type WizardStep =

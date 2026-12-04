@@ -5,8 +5,9 @@ import { useMemo, useState } from "react";
 import { keywordChips } from "@/lib/adaptive";
 import { pickLocalized, useI18n } from "@/lib/i18n";
 import { buildPrompt } from "@/lib/prompts";
+import { TOOLS_CHECKED_AT } from "@/lib/tools";
 import { difficultyLabel, formatStars } from "@/lib/scoring";
-import type { RankedTool, UserNeed } from "@/lib/types";
+import type { Locale, RankedTool, Tool, UserNeed } from "@/lib/types";
 import { trackSpot } from "./OptionCard";
 
 export function ResultsPanel({
@@ -91,12 +92,11 @@ export function ResultsPanel({
         <p className="mt-3 text-xs text-kc-faint">{t.meta.privacy}</p>
       </div>
 
-      <p className="mt-5 text-xs text-kc-muted">{t.nav.starsHint}</p>
-      {ranked.some((r) => r.lowRelevance) ? (
-        <p className="mt-1 text-xs text-[#8a2350]">{t.nav.lowRelevanceNote}</p>
-      ) : null}
-
-      <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <p className="mt-5 text-sm text-kc-ink">
+        {t.nav.asOf.replace("{date}", TOOLS_CHECKED_AT.split("-").map(Number).join("."))}
+      </p>
+      <p className="mt-1 text-xs text-kc-muted">{t.nav.starsHint}</p>
+      <div className={`mt-3 grid gap-4 ${ranked.length > 2 ? "sm:grid-cols-2 lg:grid-cols-3" : ranked.length === 2 ? "sm:grid-cols-2" : ""}`}>
         {ranked.map((item, index) => (
           <motion.article
             key={item.id}
@@ -107,7 +107,7 @@ export function ResultsPanel({
             onPointerMove={trackSpot}
             className={`kc-card kc-choice kc-result-card relative flex flex-col overflow-hidden p-5 ${
               item.pinnedCore ? "kc-core-card" : ""
-            } ${item.lowRelevance ? "kc-low-relevance-card" : ""}`}
+            }`}
           >
             <span className="kc-spot" aria-hidden />
             <div className="relative z-[1] flex items-start justify-between gap-2">
@@ -115,11 +115,6 @@ export function ResultsPanel({
                 {item.pinnedCore ? (
                   <span className="kc-badge kc-badge-kcis mb-2">
                     ✦ {t.nav.coreBadge}
-                  </span>
-                ) : null}
-                {item.lowRelevance ? (
-                  <span className="kc-badge kc-badge-warn mb-2">
-                    {t.nav.lowRelevanceBadge}
                   </span>
                 ) : null}
                 <h3 className="text-xl">{item.name}</h3>
@@ -140,11 +135,6 @@ export function ResultsPanel({
             <p className="relative z-[1] mt-2 text-sm text-kc-muted">
               {pickLocalized(item.tool.shortDescription, locale)}
             </p>
-            {item.lowRelevance ? (
-              <p className="kc-warn-note relative z-[1] mt-2 px-3 py-2 text-xs leading-relaxed">
-                {t.nav.lowRelevanceHint}
-              </p>
-            ) : null}
             <div className="relative z-[1] mt-3">
               <p className="kc-label">{t.nav.why}</p>
               <ul className="mt-1 space-y-1 text-sm text-kc-ink">
@@ -158,6 +148,7 @@ export function ResultsPanel({
                   ))}
               </ul>
             </div>
+            <ToolReputation tool={item.tool} locale={locale} labels={t.nav} />
             <div className="relative z-[1] mt-auto flex flex-wrap gap-2 pt-4">
               {item.officialUrl ? (
                 <a
@@ -237,6 +228,70 @@ export function ResultsPanel({
         </div>
       </div>
     </motion.section>
+  );
+}
+
+function ToolReputation({ tool, locale, labels }: { tool: Tool; locale: Locale; labels: Record<string, string> }) {
+  const level = tool.popularity?.level ?? null;
+  const reviews = tool.reviews;
+  const pros = reviews?.pros ?? [];
+  const cons = reviews?.cons ?? [];
+  const sources = reviews?.sources ?? [];
+  const hasReviews = pros.length + cons.length > 0;
+  if (!level && !hasReviews && !tool.minAgeNote) return null;
+
+  return (
+    <div className="kc-reputation relative z-[1] mt-3">
+      {level ? (
+        <div>
+          <p className="kc-label">{labels.popularity}</p>
+          <p className="mt-0.5 text-sm text-kc-ink">
+            {labels[`popularity${level}`]}
+            {tool.popularity?.evidence ? (
+              <span className="text-kc-muted">
+                {" · "}
+                {tool.popularity.source ? (
+                  <a className="kc-source-link" href={tool.popularity.source} target="_blank" rel="noreferrer">
+                    {pickLocalized(tool.popularity.evidence, locale)}
+                  </a>
+                ) : (
+                  pickLocalized(tool.popularity.evidence, locale)
+                )}
+              </span>
+            ) : null}
+          </p>
+        </div>
+      ) : null}
+      {hasReviews ? (
+        <div>
+          <p className="kc-label">
+            {labels.reviews}
+            {reviews?.sentiment ? ` · ${labels[`sentiment_${reviews.sentiment}`]}` : ""}
+          </p>
+          <ul className="mt-1 space-y-1 text-sm text-kc-ink">
+            {pros.slice(0, 2).map((x) => (
+              <li key={x.en}><span className="kc-mark-pro" aria-label={labels.pro}>＋</span> {pickLocalized(x, locale)}</li>
+            ))}
+            {cons.slice(0, 2).map((x) => (
+              <li key={x.en}><span className="kc-mark-con" aria-label={labels.con}>－</span> {pickLocalized(x, locale)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {tool.minAgeNote ? (
+        <p className="text-xs leading-relaxed text-kc-muted">{labels.age}{locale === "zh-TW" ? "：" : ": "}{pickLocalized(tool.minAgeNote, locale)}</p>
+      ) : null}
+      {sources.length ? (
+        <details className="kc-sources text-xs text-kc-muted">
+          <summary>{labels.sources} {sources.length}</summary>
+          <ul className="mt-1.5 space-y-1">
+            {sources.map((x) => (
+              <li key={x.url}><a className="kc-source-link" href={x.url} target="_blank" rel="noreferrer">{x.title}</a></li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
   );
 }
 

@@ -4,325 +4,163 @@ import {
   normalizeTaskForScoring,
 } from "./adaptive";
 
-const WEIGHTS = {
-  task: 6,
-  role: 2,
-  level: 2,
-  language: 1,
-  free: 3,
-  specialized: 8,
-  generalistPenalty: 5,
-};
-
-/** Dedicated AI video tools — should rank above generalists for video tasks */
-const VIDEO_SPECIALIST_IDS = new Set([
-  "runway",
-  "heygen",
-  "pika",
-  "luma",
-  "vidnoz",
-  "edpuzzle",
-  "wevideo",
-]);
-
-const GENERALIST_IDS = new Set(["chatgpt", "gemini", "magicschool", "edcafe", "kuse", "copilot"]);
-
-/** KC campus AI image tools from school spreadsheet */
-const IMAGE_AI_IDS = new Set(["recraft", "myedit", "playground_ai", "canva", "pixton"]);
+// One fit tier outweighs even a perfect profile and the strongest catalog signals.
+const FIT_POINTS = 16;
+const MIN_STRONG_FIT = 2;
+const MAX_RESULTS = 6;
+const OTHER_LIMIT = 4; // No specific task to distinguish a longer list.
+const CATEGORY_LIMIT = 3; // Reserve room for other approaches in a six-tool list.
+const WEAK_FILL_LIMIT = 2; // A partial match can supply a second option.
+const MAX_LEADER_GAP = 9; // Losing both role (5) and level (4) uses the whole margin.
+const MAX_STEP_GAP = 6; // Stop at a cliff larger than a role match plus ease of use.
+const MAX_WEAK_GAP = FIT_POINTS + 2; // Allow one tier down with a comparable profile.
+const MAX_PIN_GAP = 2; // A partnership can bridge a language bonus, not a role mismatch.
 
 const CORE_TEACHING_TASKS = new Set([
-  "lesson_plan",
-  "worksheet",
-  "quiz",
-  "presentation",
-  "research",
-  "summary",
-  "translate",
-  "admin_draft",
-  "tutoring",
-  "fun_learn",
-  "homework_help",
-  "study_notes",
-  "feedback",
+  "lesson_plan", "worksheet", "quiz", "presentation", "research", "summary",
+  "translate", "admin_draft", "tutoring", "feedback",
 ]);
 
-export function scoreTool(tool: Tool, need: UserNeed): { score: number; reasons: string[] } {
+// Legacy general-purpose assistants cover multiple kinds of text work.
+const GENERAL_TASKS = new Set([
+  "writing", "summary", "translate", "research", "brainstorm", "lesson_plan", "admin_draft",
+]);
+
+function taskFit(tool: Tool, raw: string | null): number {
+  if (!raw) return 0;
+  const fit = (task: string) => {
+    if (!tool.taskFit) return tool.tasks.includes(task) ? 2 : 0;
+    const value = tool.taskFit[task];
+    return typeof value === "number" ? value : 0;
+  };
+  // A specific rating (e.g. procurement) takes precedence over its broader alias.
+  const direct = fit(raw);
+  if (direct) return direct;
+  if (raw === "other") {
+    if (tool.categories[0] !== "generative_text") return 0;
+    const broadTasks = [...GENERAL_TASKS].filter((task) => fit(task) >= MIN_STRONG_FIT);
+    return broadTasks.length >= 2 ? 2 : 0;
+  }
+  const normalized = normalizeTaskForScoring(raw);
+  return normalized && normalized !== raw ? fit(normalized) : 0;
+}
+
+const STUDENT_AGES = {
+  elementary: [6, 12], middle: [13, 15], high: [16, 18], university: [18, Infinity],
+} as const;
+
+export function scoreTool(tool: Tool, need: UserNeed) {
+  const fit = taskFit(tool, need.task);
+  const ages = need.role === "student" && need.level && need.level !== "kindergarten"
+    ? STUDENT_AGES[need.level] : undefined;
+  // Students and office staff only see tools tagged for them, whatever the score.
+  const notForRole = (need.role === "student" || need.role === "admin") && !tool.roles.includes(need.role);
+  const wrongLevel = need.role === "student" && !!need.level && tool.levels.length > 0
+    && !tool.levels.includes(need.level);
+  if (!fit || notForRole || wrongLevel || tool.status === "deprecated" || (need.freeOnly && tool.freeStatus === "paid")
+      || (ages && tool.minAge != null && tool.minAge > ages[1])) {
+    return { score: -Infinity, fit, reasons: [] as string[] };
+  }
+
+  let score = fit * FIT_POINTS;
   const reasons: string[] = [];
-  let score = 0;
-  const rawTask = need.task;
-  const task = normalizeTaskForScoring(rawTask);
-  const creative = isSpecializedCreativeTask(rawTask);
+  if (ages && tool.minAge != null && tool.minAge > ages[0]) reasons.push("age_check");
+  if (fit === 3) reasons.push("task_best");
+  else if (need.task !== "other") reasons.push("task_match");
 
-  if (tool.status === "deprecated") {
-    return { score: -10_000, reasons: ["excluded:deprecated"] };
+  // The existing catalog uses teacher tags for many school-office tools.
+  if (need.role && (tool.roles.includes(need.role)
+      || (need.role === "admin" && tool.roles.includes("teacher")))) {
+    score += 5;
+    reasons.push("role_match");
   }
-
-  if (need.freeOnly) {
-    if (tool.freeStatus === "paid") {
-      return { score: -10_000, reasons: ["excluded:not_free"] };
-    }
-    if (tool.freeStatus === "free" || tool.freeStatus === "freemium") {
-      score += WEIGHTS.free;
-      reasons.push("free_ok");
-    } else if (tool.freeStatus === "unknown") {
-      reasons.push("free_unknown");
-    }
-  }
-
-  const taskHit =
-    (task && tool.tasks.includes(task)) ||
-    (rawTask && tool.tasks.includes(rawTask));
-
-  if (taskHit) {
-    score += WEIGHTS.task;
-    reasons.push("task_match");
-  } else if (creative && task) {
-    // Specialized ask but tool has no matching task tag → strong demotion
-    score -= 4;
-  }
-
-  if (need.role) {
-    // Admin tools are not fully tagged yet — treat campus office staff like teachers for match.
-    const roleOk =
-      tool.roles.includes(need.role) ||
-      (need.role === "admin" && tool.roles.includes("teacher"));
-    if (roleOk) {
-      score += WEIGHTS.role;
-      reasons.push("role_match");
-    }
-  }
-
-  if (need.role === "admin") {
-    // Prefer document / presentation / research tools for office work
-    const adminFriendly =
-      tool.tasks.some((x) =>
-        ["admin_draft", "presentation", "summary", "research", "translate", "writing", "image"].includes(
-          x,
-        ),
-      ) ||
-      tool.categories.includes("generative_text") ||
-      tool.categories.includes("reading_research") ||
-      GENERALIST_IDS.has(tool.id);
-    if (adminFriendly) {
-      score += 2;
-      reasons.push("admin_office_fit");
-    }
-  } else if (need.level && tool.levels.includes(need.level)) {
-    score += WEIGHTS.level;
-    reasons.push("level_match");
-  } else if (
-    need.level === "kindergarten" &&
-    tool.levels.includes("elementary")
-  ) {
-    // 幼兒園老師：沿用有國小標籤的工具
-    score += WEIGHTS.level;
+  if (need.role !== "admin" && need.level && (tool.levels.includes(need.level)
+      || (need.level === "kindergarten" && tool.levels.includes("elementary")))) {
+    score += 4;
     reasons.push("level_match");
   }
-
-  if (need.locale && tool.languages.includes(need.locale)) {
-    score += WEIGHTS.language;
+  if (tool.languages.includes(need.locale)) {
+    score += 2;
     reasons.push("language_match");
   }
+  if (tool.freeStatus === "free" || tool.freeStatus === "freemium") {
+    score += need.freeOnly ? 2 : 1;
+    reasons.push("free_ok");
+  } else if (need.freeOnly && tool.freeStatus === "unknown") {
+    reasons.push("free_unknown");
+  }
+  score += (5 - tool.difficultyStars) / 4;
 
-  // Strong category boosts for distinctive needs
-  if (rawTask === "music" || rawTask === "sound" || task === "music") {
-    if (tool.categories.includes("media_music") || tool.id === "suno") {
-      score += WEIGHTS.specialized;
-      reasons.push("media_boost");
-    }
+  const popularity = tool.popularity?.level;
+  if (popularity != null) {
+    score += (popularity - 3) / 8;
+    if (popularity >= 4) reasons.push("popular");
   }
-  if (rawTask === "video" || task === "video") {
-    if (VIDEO_SPECIALIST_IDS.has(tool.id)) {
-      score += WEIGHTS.specialized;
-      reasons.push("video_boost");
-    } else if (tool.categories.includes("media_video")) {
-      score += WEIGHTS.specialized - 2;
-      reasons.push("video_boost");
-    } else if (tool.id === "canva") {
-      score += WEIGHTS.specialized - 4;
-      reasons.push("media_boost");
-    } else if (tool.categories.includes("media_music") && tool.tasks.includes("video")) {
-      score += WEIGHTS.specialized - 3;
-      reasons.push("media_boost");
-    }
+  const reviews = tool.reviews;
+  if (reviews?.sentiment === "positive" && reviews.sources.length >= 2) {
+    score += 0.25;
+    reasons.push("well_reviewed");
+  } else if (reviews?.sentiment === "negative" && reviews.sources.length > 0) {
+    score -= 0.25;
   }
-  if (rawTask === "image" || task === "image") {
-    if (IMAGE_AI_IDS.has(tool.id)) {
-      score += WEIGHTS.specialized;
-      reasons.push("image_boost");
-    } else if (tool.categories.includes("media_music")) {
-      score += WEIGHTS.specialized - 2;
-      reasons.push("media_boost");
-    }
-  }
-  if (rawTask === "coding" || rawTask === "web_project" || task === "coding") {
-    if (tool.categories.includes("devtools") || tool.id === "cursor" || tool.id === "codex" || tool.id === "claude_code") {
-      score += WEIGHTS.specialized;
-      reasons.push("devtools_boost");
-    }
-  }
-  if (rawTask === "simulation" || task === "simulation") {
-    if (tool.categories.includes("subject_specialized")) {
-      score += WEIGHTS.specialized;
-      reasons.push("specialized_boost");
-    }
-  }
-  if (rawTask === "interest_explore" || task === "brainstorm") {
-    if (
-      tool.categories.includes("whiteboard_collab") ||
-      tool.id === "padlet" ||
-      tool.id === "freeform" ||
-      tool.id === "canva"
-    ) {
-      score += WEIGHTS.specialized - 2;
-      reasons.push("specialized_boost");
-    }
-  }
-  if ((task === "research" || task === "summary") && tool.categories.includes("reading_research")) {
-    score += 4;
-    reasons.push("research_boost");
-  }
-
-  // Penalize general chatbots on creative/specialized tasks so Suno/Cursor/etc. surface
-  if (creative && GENERALIST_IDS.has(tool.id)) {
-    score -= WEIGHTS.generalistPenalty;
-    reasons.push("generalist_downrank");
-  }
-
-  // "other": no task signal — prefer easier, broader tools lightly, still allow specialists if free/role fit
-  if (rawTask === "other") {
-    if (tool.difficultyStars <= 2) score += 1;
-    if (GENERALIST_IDS.has(tool.id)) score += 1;
-  }
-
-  if (need.level === "elementary" && tool.difficultyStars <= 2) {
-    score += 1;
-  }
-  if (need.level === "elementary" && tool.difficultyStars >= 4) {
-    score -= 2;
-  }
-
-  return { score, reasons };
+  return { score, fit, reasons };
 }
 
-/** Core partner pins only for teaching-ish needs, not music/coding/etc. */
 export function isCoreCapable(tool: Tool, need: UserNeed, reasons: string[]): boolean {
-  if (!tool.priorityCore) return false;
-  if (tool.status === "deprecated") return false;
-  if (need.freeOnly && tool.freeStatus === "paid") return false;
-  if (need.role) {
-    const roleOk =
-      tool.roles.includes(need.role) ||
-      (need.role === "admin" && tool.roles.includes("teacher"));
-    if (!roleOk) return false;
-  }
-  if (need.role !== "admin" && need.level && !tool.levels.includes(need.level)) {
-    if (!(need.level === "kindergarten" && tool.levels.includes("elementary"))) {
-      return false;
-    }
-  }
-  if (isSpecializedCreativeTask(need.task)) return false;
-  if (need.task === "other") return false;
-
   const task = normalizeTaskForScoring(need.task);
-  const raw = need.task;
-  if (raw && (tool.tasks.includes(raw) || (task && tool.tasks.includes(task)))) {
-    return true;
-  }
-  if (reasons.includes("task_match") && task && CORE_TEACHING_TASKS.has(task)) {
-    return true;
-  }
-  if (
-    (need.role === "teacher" || need.role === "admin") &&
-    task &&
-    CORE_TEACHING_TASKS.has(task)
-  ) {
-    return tool.tasks.includes(task) || tool.tasks.includes(raw || "");
-  }
-  return false;
+  return !!tool.priorityCore && tool.status !== "deprecated"
+    && !(need.freeOnly && tool.freeStatus === "paid")
+    && reasons.includes("role_match")
+    && (need.role === "admin" || reasons.includes("level_match"))
+    && !!task && CORE_TEACHING_TASKS.has(task) && !isSpecializedCreativeTask(need.task)
+    && taskFit(tool, need.task) >= MIN_STRONG_FIT;
 }
 
-/** Whether scoring reasons show a real fit for the chosen task (not just role/level). */
-export function isTaskRelevant(reasons: string[], rawTask: string | null): boolean {
-  if (reasons.includes("task_match") || reasons.includes("core_partner")) return true;
-  if (!rawTask || rawTask === "other") {
-    return reasons.some((r) =>
-      ["task_match", "core_partner", "admin_office_fit", "research_boost"].includes(r),
-    );
+export function rankTools(tools: Tool[], need: UserNeed, topK = MAX_RESULTS): RankedTool[] {
+  const limit = Math.min(Math.floor(topK), need.task === "other" ? OTHER_LIMIT : MAX_RESULTS);
+  if (!(limit > 0)) return [];
+  const candidates = tools.map((tool) => ({ tool, ...scoreTool(tool, need) }))
+    .filter((item) => Number.isFinite(item.score))
+    .sort((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name));
+  if (!candidates.length) return [];
+
+  const { score: best, fit: bestFit } = candidates[0];
+  const core = candidates.find((item) => best - item.score <= MAX_PIN_GAP
+    && isCoreCapable(item.tool, need, item.reasons));
+  if (core) {
+    candidates.splice(candidates.indexOf(core), 1);
+    candidates.unshift(core);
   }
 
-  const boostByTask: Record<string, string[]> = {
-    video: ["video_boost", "media_boost"],
-    image: ["image_boost", "media_boost"],
-    music: ["media_boost"],
-    sound: ["media_boost"],
-    coding: ["devtools_boost"],
-    web_project: ["devtools_boost"],
-    simulation: ["specialized_boost"],
-    interest_explore: ["specialized_boost"],
-  };
-  const boosts = boostByTask[rawTask] ?? [];
-  return reasons.some((r) => boosts.includes(r));
-}
-
-export function markLowRelevance(items: RankedTool[], need: UserNeed): RankedTool[] {
-  if (items.length === 0) return items;
-  const topScore = items[0].score;
-
-  return items.map((item) => {
-    if (item.pinnedCore) return { ...item, lowRelevance: false };
-
-    const taskFit = isTaskRelevant(item.reasons, need.task);
-    const adminOk =
-      need.role === "admin" &&
-      item.reasons.includes("admin_office_fit") &&
-      item.reasons.includes("task_match");
-
-    const low =
-      !taskFit &&
-      !adminOk &&
-      (need.task !== "other" || topScore - item.score >= 8);
-
-    return { ...item, lowRelevance: low };
-  });
-}
-
-export function rankTools(tools: Tool[], need: UserNeed, topK = 6): RankedTool[] {
   const ranked: RankedTool[] = [];
-  for (const tool of tools) {
-    const { score, reasons } = scoreTool(tool, need);
-    if (score <= -10_000) continue;
+  const seen = new Set<string>();
+  const categoryCounts = new Map<string, number>();
+  let previous = best;
+  for (const { tool, fit, score, reasons } of candidates) {
+    if (seen.has(tool.id)) continue;
+    if (fit < MIN_STRONG_FIT && ranked.length >= WEAK_FILL_LIMIT) break;
+    if (fit < MIN_STRONG_FIT && bestFit > fit) {
+      if (best - score > MAX_WEAK_GAP) break;
+    } else if (best - score > MAX_LEADER_GAP || previous - score > MAX_STEP_GAP) {
+      break;
+    }
+    const category = tool.categories[0];
+    if (category) {
+      const count = categoryCounts.get(category) ?? 0;
+      if (count >= CATEGORY_LIMIT) continue;
+      categoryCounts.set(category, count + 1);
+    }
+    const pinnedCore = tool === core?.tool;
     ranked.push({
-      id: tool.id,
-      name: tool.name,
-      score,
-      reasons,
-      difficultyStars: tool.difficultyStars,
-      freeStatus: tool.freeStatus,
-      officialUrl: tool.officialUrl,
-      tool,
-      pinnedCore: false,
+      id: tool.id, name: tool.name, tool, score, pinnedCore,
+      reasons: pinnedCore ? ["core_partner", ...reasons] : reasons,
+      difficultyStars: tool.difficultyStars, freeStatus: tool.freeStatus, officialUrl: tool.officialUrl,
     });
+    seen.add(tool.id);
+    previous = score;
+    if (ranked.length >= limit) break;
   }
-
-  ranked.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
-
-  const coreIdx = ranked.findIndex((r) => isCoreCapable(r.tool, need, r.reasons));
-  if (coreIdx > 0) {
-    const [core] = ranked.splice(coreIdx, 1);
-    core.pinnedCore = true;
-    if (!core.reasons.includes("core_partner")) {
-      core.reasons = ["core_partner", ...core.reasons];
-    }
-    ranked.unshift(core);
-  } else if (coreIdx === 0) {
-    ranked[0].pinnedCore = true;
-    if (!ranked[0].reasons.includes("core_partner")) {
-      ranked[0].reasons = ["core_partner", ...ranked[0].reasons];
-    }
-  }
-
-  return markLowRelevance(ranked.slice(0, topK), need);
+  return ranked;
 }
 
 export function difficultyLabel(stars: number, locale: "zh-TW" | "en"): string {

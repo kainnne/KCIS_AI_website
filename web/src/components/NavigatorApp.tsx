@@ -82,7 +82,7 @@ export function NavigatorApp() {
   const levelIds = need.role ? levelsForRole(need.role) : [];
 
   const ranked = useMemo(
-    () => rankTools(tools, needWithLocale, 6),
+    () => rankTools(tools, needWithLocale),
     [tools, needWithLocale],
   );
 
