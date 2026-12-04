@@ -18,3 +18,7 @@ Open http://127.0.0.1:3000
 - Motion for React
 - Tag scoring over `src/data/tools.json`
 - Locales: `src/locales/zh-TW.json`, `en.json`
+
+## 教師專區
+
+`/teachers/`（不公開、無導覽連結）的資料由 `scripts/build-teachers.mjs` 產生加密檔，用法與限制見 [`scripts/TEACHERS.md`](scripts/TEACHERS.md)。

@@ -1,0 +1,55 @@
+{
+ "v": 1,
+ "kdf": {
+  "name": "PBKDF2",
+  "hash": "SHA-256",
+  "iterations": 600000
+ },
+ "subjects": [
+  {
+   "id": "chinese",
+   "name": "國文科",
+   "nameEn": "Chinese",
+   "teachers": [
+    {
+     "id": "liu-sheng-de",
+     "name": "劉聖德",
+     "nameEn": "Liu Sheng-De",
+     "salt": "3jLW2WqZFgATQGPlYYOk8g==",
+     "check": "pOD0vbnqLAZsId7QNq7MExAZemr0Qp2/YorfgqUcBbjrFvQ+YzeBOSUVzOs=",
+     "pack": "9a1567b3a31b8e2fc9747c908786e5f6.bin"
+    }
+   ]
+  },
+  {
+   "id": "english",
+   "name": "英文科",
+   "nameEn": "English",
+   "teachers": []
+  },
+  {
+   "id": "math",
+   "name": "數學科",
+   "nameEn": "Mathematics",
+   "teachers": []
+  },
+  {
+   "id": "science",
+   "name": "自然科",
+   "nameEn": "Science",
+   "teachers": []
+  },
+  {
+   "id": "social",
+   "name": "社會科",
+   "nameEn": "Social Studies",
+   "teachers": []
+  },
+  {
+   "id": "foreign",
+   "name": "外師",
+   "nameEn": "Foreign Teachers",
+   "teachers": []
+  }
+ ]
+}
